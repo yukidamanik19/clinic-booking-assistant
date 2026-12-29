@@ -2,6 +2,25 @@
 
 A localhost-only appointment sandbox with an Indonesian web interface. Try scheduling and cancelling appointments without entering a phone number or any patient information. Uses Python 3.9+ and SQLite from the standard library.
 
+![The local assistant shows available hours and asks for confirmation before booking a fictional appointment](docs/confirmation.png)
+
+*Demo session.* A visitor checks available slots and selects 10:00. The proposed appointment stays pending until the visitor chooses **Konfirmasi**.
+
+<details>
+<summary><strong>See the confirmed appointment</strong></summary>
+
+After confirmation, the appointment appears in the session history. The confirmation code shown here is a fixed illustration from a disposable demo database.
+
+![A confirmed one-hour appointment with a synthetic reference in the session history](docs/appointment.png)
+
+</details>
+
+## System architecture
+
+![An anonymous browser session sends commands to Python. Confirmed changes go through availability and ownership checks in SQLite](docs/architecture.svg)
+
+The parser handles structured commands directly. An optional local language model can translate free text into a command. Both routes use the same validation and confirmation steps before a booking changes.
+
 ## Quick start
 
     python3 -m unittest -v
