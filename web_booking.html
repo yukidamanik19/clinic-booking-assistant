@@ -1,0 +1,262 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Asisten booking klinik</title>
+<style>
+:root{color-scheme:light;--paper:#f6f7fa;--ink:#172739;--muted:#4b5c6c;--line:#dce3ed;--accent:#176857;--pale:#eaf5f0;--white:#fff}
+*{box-sizing:border-box}
+body{font:15px/1.5 system-ui,sans-serif;margin:0;color:var(--ink);background:var(--paper)}
+header{background:#112b33;color:white;padding:40px 24px 44px}
+header div{max-width:1050px;margin:auto}
+h1{font-family:Georgia,serif;font-size:clamp(32px,5vw,50px);line-height:1.1;margin:0 0 8px;font-weight:500}
+h2{font-size:19px;margin:0 0 14px}
+p{margin:0 0 12px}
+header p{color:#c9dfdc;margin:0}
+main{max-width:1098px;margin:24px auto;padding:0 24px 40px;display:grid;grid-template-columns:minmax(0,1.6fr) minmax(250px,1fr);gap:18px;align-items:start}
+section{background:var(--white);border:1px solid var(--line);border-radius:14px;padding:20px;min-width:0}
+.sidebar{display:grid;gap:18px;min-width:0}
+section[hidden],form[hidden],div[hidden],p[hidden],button[hidden]{display:none}
+form{margin:0}
+label{display:block;font-weight:650;margin-bottom:7px}
+input{font:inherit;padding:10px 12px;color:var(--ink);border:1px solid #aab9c5;border-radius:8px;flex:1;min-width:0}
+.row{display:flex;gap:8px;flex-wrap:wrap}
+button{background:var(--accent);color:white;font:inherit;font-weight:650;border:1px solid var(--accent);border-radius:8px;padding:9px 13px;cursor:pointer}
+button.alt{background:white;color:var(--accent)}
+button:disabled{opacity:.5;cursor:wait}
+:focus-visible{outline:3px solid #499b83;outline-offset:2px}
+.note,small{color:var(--muted)}
+.note{margin-top:8px}
+#transcript{display:flex;flex-direction:column;gap:10px;max-height:460px;overflow:auto;margin:14px 0 16px}
+.msg{max-width:100%;background:var(--paper);padding:10px 13px;border-radius:10px;margin:0;white-space:pre-wrap;overflow-wrap:anywhere}
+.msg.user{background:var(--pale)}
+#confirm{border:1px solid #b6d4c7;background:var(--pale);border-radius:10px;padding:13px;margin-bottom:15px}
+#confirm p{font-weight:650}
+#status{color:#8a3e18;overflow-wrap:anywhere;margin-top:8px}
+.booking-list{max-height:365px;overflow:auto}
+.booking-item{border-top:1px solid var(--line);padding:12px 0 10px}
+.booking-item p{margin:0 0 3px}
+.booking-title{font-weight:650}
+.booking-status{background:#edf0f4;border-radius:99px;color:#35485b;padding:2px 9px;font-size:12px;white-space:nowrap}
+.booking-status.confirmed{background:var(--pale);color:#145341}
+.booking-status.cancelled{background:#f9eae8;color:#853630}
+.booking-meta{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+#tables details{border-top:1px solid var(--line);padding:9px 1px}
+summary{cursor:pointer;font-weight:650;overflow-wrap:anywhere}
+summary small{font-weight:400}
+ul{margin:5px 0 4px 18px;padding:0}
+@media(max-width:740px){main{grid-template-columns:1fr;padding:0 13px 28px}header{padding:29px 15px}section{padding:15px}}
+</style>
+</head>
+<body>
+<header><div><h1>Asisten booking klinik</h1><p>Demo lokal · Gunakan data simulasi tanpa identitas atau informasi kesehatan.</p></div></header>
+<main>
+  <section aria-labelledby="chat-heading">
+    <h2 id="chat-heading">Percakapan</h2>
+    <form id="session">
+      <button>Mulai sesi anonim</button>
+      <p class="note">Data latihan saja. Setiap sesi memiliki riwayat sendiri.</p>
+    </form>
+    <div id="chat" hidden>
+      <div id="transcript" role="log" aria-label="Riwayat percakapan"></div>
+      <div id="confirm" hidden>
+        <p id="summary"></p>
+        <div class="row"><button id="approve" type="button">Konfirmasi</button><button id="skip" type="button" class="alt">Lewati</button></div>
+      </div>
+      <form id="messageForm">
+        <label for="message">Pesan</label>
+        <div class="row"><input id="message" maxlength="800" placeholder="slot besok" required><button id="send">Kirim</button></div>
+      </form>
+      <p class="note">layanan · slot besok · pesan A besok 09:00 · batal BK-XXXXXXXXXX</p>
+    </div>
+    <p id="status" role="status" hidden></p>
+  </section>
+  <div class="sidebar">
+    <section id="bookings-panel" aria-labelledby="bookings-heading" hidden>
+      <h2 id="bookings-heading">Booking Saya</h2>
+      <p class="note" id="bookings-note" role="status">Memuat riwayat booking…</p>
+      <div id="bookings" class="booking-list"></div>
+    </section>
+    <section aria-labelledby="db-heading">
+      <h2 id="db-heading">Database demo</h2>
+      <p class="note" id="db-note">Mulai sesi untuk melihat tabel dan kolom.</p>
+      <button id="refresh" class="alt" type="button" hidden>Muat ulang tabel</button>
+      <div id="tables"></div>
+    </section>
+  </div>
+</main>
+<script>
+const byId = (id) => document.getElementById(id);
+let pending = null;
+let mode = "chat";
+let bookingRequest = 0;
+let shownBookings = "";
+const bookingStatus = {confirmed: "Dikonfirmasi", cancelled: "Dibatalkan", completed: "Selesai", no_show: "Tidak hadir"};
+
+function status(message) {
+  byId("status").hidden = !message;
+  byId("status").textContent = message;
+}
+
+async function api(path, payload) {
+  const options = payload ? {
+    method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(payload)
+  } : {};
+  const response = await fetch(path, options);
+  const data = await response.json();
+  if (!response.ok) throw new Error(data.error);
+  return data;
+}
+
+function addMessage(label, content, own = false) {
+  const item = document.createElement("p");
+  item.className = own ? "msg user" : "msg";
+  const speaker = document.createElement("strong");
+  speaker.textContent = label;
+  item.append(speaker, document.createTextNode("\n" + content));
+  byId("transcript").append(item);
+  item.scrollIntoView({block: "nearest"});
+}
+
+function showPending(action) {
+  pending = action;
+  byId("confirm").hidden = !action;
+  byId("summary").textContent = action ? action.summary : "";
+  byId("send").disabled = Boolean(action);
+}
+
+async function loadTables() {
+  const data = await api("/api/tables");
+  byId("tables").replaceChildren();
+  for (const table of data.tables) {
+    const details = document.createElement("details");
+    const summary = document.createElement("summary");
+    const count = document.createElement("small");
+    count.textContent = " · " + table.rows + " baris";
+    summary.append(document.createTextNode(table.name), count);
+    const list = document.createElement("ul");
+    for (const col of table.columns) {
+      const item = document.createElement("li");
+      item.textContent = col.name + " · " + col.type;
+      list.append(item);
+    }
+    details.append(summary, list);
+    byId("tables").append(details);
+  }
+}
+
+async function loadBookings() {
+  const request = ++bookingRequest;
+  const note = byId("bookings-note");
+  try {
+    const {bookings} = await api("/api/bookings");
+    if (request !== bookingRequest) return;
+    note.textContent = bookings.length ? "Terbaru di atas · waktu WIB" : "Belum ada booking untuk sesi ini.";
+    const snapshot = JSON.stringify(bookings);
+    if (snapshot === shownBookings) return;
+    shownBookings = snapshot;
+
+    const cards = bookings.map((booking) => {
+      const item = document.createElement("article");
+      item.className = "booking-item";
+      const title = document.createElement("p");
+      title.className = "booking-title";
+      title.textContent = booking.treatment;
+      const time = document.createElement("small");
+      time.textContent = booking.start_at + " – " + booking.end_at.slice(11);
+      const footer = document.createElement("div");
+      footer.className = "booking-meta";
+      const code = document.createElement("code");
+      code.textContent = booking.booking_code;
+      const badge = document.createElement("span");
+      badge.className = "booking-status " + booking.status;
+      badge.textContent = bookingStatus[booking.status] || booking.status;
+      footer.append(code, badge);
+      item.append(title, time, footer);
+      return item;
+    });
+    byId("bookings").replaceChildren(...cards);
+  } catch (error) {
+    if (request === bookingRequest) note.textContent = error.message;
+  }
+}
+
+function begin() {
+  byId("session").hidden = true;
+  byId("chat").hidden = false;
+  byId("bookings-panel").hidden = false;
+  byId("refresh").hidden = false;
+  byId("db-note").textContent = "Pilih tabel untuk melihat struktur kolom.";
+  addMessage("Asisten", (mode === "manual" ? "Mode perintah." : "Model lokal aktif.") +
+    " Coba slot besok, lalu pesan A besok 09:00. Untuk membatalkan, ketik batal diikuti kode booking.");
+  loadTables().catch((error) => status(error.message));
+  loadBookings();
+  window.setInterval(loadBookings, 5000);
+}
+
+byId("session").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const button = event.submitter;
+  button.disabled = true;
+  status("");
+  try {
+    await api("/api/session", {});
+    begin();
+  } catch (error) {
+    status(error.message);
+  } finally {
+    button.disabled = false;
+  }
+});
+
+byId("messageForm").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const input = byId("message");
+  const message = input.value.trim();
+  if (!message || pending || byId("send").disabled) return;
+  input.value = "";
+  byId("send").disabled = true;
+  status("");
+  addMessage("Anda", message, true);
+  try {
+    const data = await api("/api/chat", {message});
+    addMessage("Asisten", data.answer);
+    showPending(data.pending);
+  } catch (error) {
+    status(error.message);
+  } finally {
+    byId("send").disabled = Boolean(pending);
+    if (!pending) input.focus();
+  }
+});
+
+async function confirm(approve) {
+  if (!pending) return;
+  byId("approve").disabled = byId("skip").disabled = true;
+  status("");
+  try {
+    const data = await api("/api/action", {id: pending.id, approve});
+    addMessage("Asisten", data.answer);
+    showPending(null);
+    await Promise.all([loadTables(), loadBookings()]);
+  } catch (error) {
+    status(error.message);
+  } finally {
+    byId("approve").disabled = byId("skip").disabled = false;
+  }
+}
+
+byId("approve").onclick = () => confirm(true);
+byId("skip").onclick = () => confirm(false);
+byId("refresh").onclick = () => loadTables().catch((error) => status(error.message));
+api("/api/session").then((data) => {
+  mode = data.mode;
+  if (data.signed_in) {
+    begin();
+    showPending(data.pending);
+  }
+}).catch((error) => status(error.message));
+</script>
+</body>
+</html>
